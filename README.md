@@ -20,7 +20,10 @@ Notifications tell about new mail while the window is not in front. The icon in 
 window and quits the app. Settings turns the notifications off, and keeps the app in the tray when its
 window is closed.
 A Gmail account can attach files from Google Drive, after its owner allows Nuvora to read them.
-Still missing from the earlier Electron app: the AI assistant, and taking over its profile.
+An assistant can summarize a conversation and draft a reply. It is off until you connect a language
+model: Anthropic, OpenAI or OpenRouter with your own key, or a server with an OpenAI-compatible API,
+which can run on your computer.
+Still missing from the earlier Electron app: taking over its profile.
 
 Installers are on the [releases page](https://github.com/plune-ai/nuvora/releases). The plan is in the
 [issues](https://github.com/plune-ai/nuvora/issues): phase, epic, task.
