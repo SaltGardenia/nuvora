@@ -163,16 +163,23 @@ fn to_monday(weekday: u32) -> u32 {
     7 - (weekday + 6) % 7
 }
 
+/// Snooze choices as `(label, days, hour)` for a local `weekday` (Sunday is 0).
+/// On Sunday, next Monday at 8:00 is already "Tomorrow morning", so "Next week" is omitted.
+fn snooze_choices(weekday: u32) -> Vec<(&'static str, u32, u32)> {
+    let mut choices = vec![("Later today", 0, 18), ("Tomorrow morning", 1, 8)];
+    let monday = to_monday(weekday);
+    if monday > 1 {
+        choices.push(("Next week", monday, 8));
+    }
+    choices
+}
+
 /// When a message may come back. This evening is not offered in the evening.
 pub fn snooze_times(now: i64) -> Vec<(&'static str, i64)> {
-    let mut times = vec![
-        ("Later today", at_hour(now, 0, 18)),
-        ("Tomorrow morning", at_hour(now, 1, 8)),
-        (
-            "Next week",
-            at_hour(now, to_monday(Local::at(now).weekday), 8),
-        ),
-    ];
+    let mut times: Vec<_> = snooze_choices(Local::at(now).weekday)
+        .into_iter()
+        .map(|(label, days, hour)| (label, at_hour(now, days, hour)))
+        .collect();
     times.retain(|(_, at)| *at > now);
     times
 }
@@ -491,6 +498,24 @@ mod tests {
     #[test]
     fn next_week_is_the_coming_monday_and_never_today() {
         assert_eq!([0, 1, 2, 6].map(to_monday), [1, 7, 6, 2]);
+    }
+
+    #[test]
+    fn sunday_snooze_omits_duplicate_next_week() {
+        assert_eq!(
+            snooze_choices(0),
+            vec![("Later today", 0, 18), ("Tomorrow morning", 1, 8)]
+        );
+        for (weekday, monday) in [(1, 7), (2, 6), (3, 5), (4, 4), (5, 3), (6, 2)] {
+            assert_eq!(
+                snooze_choices(weekday),
+                vec![
+                    ("Later today", 0, 18),
+                    ("Tomorrow morning", 1, 8),
+                    ("Next week", monday, 8),
+                ]
+            );
+        }
     }
 
     fn local(year: u32, month: u32, day: u32, day_number: i64) -> Local {
