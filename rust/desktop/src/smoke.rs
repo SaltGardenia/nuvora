@@ -11,11 +11,14 @@ use nuvora_net::Tls;
 use std::{
     collections::HashMap,
     error::Error,
+    io::Write,
     path::{Path, PathBuf},
+    process::{Command, Stdio},
     sync::{Arc, Mutex},
 };
 use tauri::Manager;
 
+/// After it, on the first launch, what a person pastes into the settings of an agent.
 const PASS: &str = "SMOKE PASS";
 const FAIL: &str = "SMOKE FAIL ";
 const STEP: &str = "SMOKE STEP ";
@@ -183,12 +186,15 @@ pub fn setup(_app: &tauri::App) -> Result<Setup, Box<dyn Error>> {
                         let _ = std::fs::write(&report, format!("Last step: {step}"));
                         return;
                     }
-                    let result = match title.strip_prefix(FAIL) {
-                        Some(reason) => Err(reason.to_owned()),
-                        None if title == PASS => servers
-                            .as_ref()
-                            .map_or(Ok(()), |servers| delivered(servers, &files)),
-                        None => return,
+                    let result = if let Some(reason) = title.strip_prefix(FAIL) {
+                        Err(reason.to_owned())
+                    } else if let Some(settings) = title.strip_prefix(PASS) {
+                        servers.as_ref().map_or(Ok(()), |servers| {
+                            delivered(servers, &files)?;
+                            asked(settings, &files).map_err(|why| format!("the agent: {why}"))
+                        })
+                    } else {
+                        return;
                     };
                     let code = i32::from(result.is_err());
                     let text = result.err().unwrap_or_else(|| "PASS".into());
@@ -232,6 +238,45 @@ fn delivered(servers: &Servers, profile: &Path) -> Result<(), String> {
     }
     if !imap.folder("INBOX").messages[0].flags.contains("\\Seen") {
         return Err("the opened message is unread on the server".into());
+    }
+    Ok(())
+}
+
+/// Start what the settings of an agent name, and ask as an agent does. It was let in when there
+/// was one account; the one that came later is not for it.
+fn asked(settings: &str, profile: &Path) -> Result<(), Box<dyn Error>> {
+    let settings: serde_json::Value = serde_json::from_str(settings)?;
+    let own = &settings["nuvora"];
+    let key = own["env"]["NUVORA_KEY"].as_str().ok_or("no key")?;
+    if holds(profile, key.as_bytes()) {
+        return Err("its key is in a file".into());
+    }
+    let ask = |key: &str| -> Result<String, Box<dyn Error>> {
+        let mut relay = Command::new(own["command"].as_str().ok_or("no command")?)
+            .arg(own["args"][0].as_str().ok_or("no argument")?)
+            .env("NUVORA_KEY", key)
+            .env("NUVORA_PROFILE", profile)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let lines = [
+            r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}"#,
+            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_accounts","arguments":{}}}"#,
+        ];
+        let mut input = relay.stdin.take().ok_or("no input")?;
+        // With a wrong key it may be gone before it has read everything.
+        let _ = writeln!(input, "{}", lines.join("\n"));
+        drop(input);
+        Ok(String::from_utf8(relay.wait_with_output()?.stdout)?)
+    };
+    let answer = ask(key)?;
+    if !answer.contains("me@example.test") || answer.contains("old@example.test") {
+        return Err(format!("it was told {answer:?}").into());
+    }
+    let answer = ask(&format!("nva_{}", "0".repeat(64)))?;
+    if answer.contains("example.test") {
+        return Err("a wrong key was let in".into());
     }
     Ok(())
 }
