@@ -123,6 +123,26 @@ pub struct AttachmentPart {
     pub inline: bool,
 }
 
+/// Reply subject prefixes: `AW` in German, `SV` in Swedish, Danish and Norwegian.
+pub const REPLY_PREFIXES: [&str; 3] = ["re", "aw", "sv"];
+/// Forward subject prefixes: `WG` in German.
+pub const FORWARD_PREFIXES: [&str; 4] = ["fwd", "fw", "forward", "wg"];
+/// Every reply or forward subject prefix dropped when grouping conversations.
+pub const SUBJECT_PREFIXES: [&str; REPLY_PREFIXES.len() + FORWARD_PREFIXES.len()] = {
+    let mut all = [""; REPLY_PREFIXES.len() + FORWARD_PREFIXES.len()];
+    let mut i = 0;
+    while i < REPLY_PREFIXES.len() {
+        all[i] = REPLY_PREFIXES[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < FORWARD_PREFIXES.len() {
+        all[REPLY_PREFIXES.len() + j] = FORWARD_PREFIXES[j];
+        j += 1;
+    }
+    all
+};
+
 /// The subject without the `known` words before it: `Re:`, `Re[2]:` and the like.
 pub fn without_prefixes<'a>(subject: &'a str, known: &[&str]) -> &'a str {
     let mut rest = subject.trim();

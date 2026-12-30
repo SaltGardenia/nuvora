@@ -197,9 +197,9 @@ fn bare_id(id: &str) -> Option<&str> {
     (!id.is_empty()).then_some(id)
 }
 
-/// The subject after `Re:`, `Fwd:`, `Re[2]:` and the like.
+/// The subject after `Re:`, `Fwd:`, `WG:`, `Forward:`, `Re[2]:` and the like.
 fn without_prefixes(subject: &str) -> &str {
-    nuvora_core::without_prefixes(subject, &["re", "fwd", "fw", "aw", "sv"])
+    nuvora_core::without_prefixes(subject, &nuvora_core::SUBJECT_PREFIXES)
 }
 
 /// Drop the prefixes, case and extra spaces.
@@ -292,7 +292,21 @@ mod tests {
     #[test]
     fn keeps_a_subject_that_only_looks_like_a_reply() {
         assert_eq!(normalize_subject("Re: AW: Plan: B"), "plan: b");
+        assert_eq!(normalize_subject("WG: Plan"), "plan");
+        assert_eq!(normalize_subject("Forward: Plan"), "plan");
+        assert_eq!(normalize_subject("Wgs: Plan"), "wgs: plan");
         assert_eq!(normalize_subject("Regarding: plan"), "regarding: plan");
         assert_eq!(normalize_subject("Re[x]: plan"), "re[x]: plan");
+    }
+
+    #[test]
+    fn groups_german_and_full_forward_prefixes_with_their_conversation() {
+        let messages = [
+            message("a", "", "Plan", 0),
+            message("b", "", "WG: Plan", 1),
+            message("c", "", "Forward: Plan", 2),
+            message("d", "", "Wgs: Plan", 3),
+        ];
+        assert_eq!(group(&messages), [vec![0, 1, 2], vec![3]]);
     }
 }

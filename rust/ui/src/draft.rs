@@ -2,7 +2,7 @@
 //! plain tests cover it.
 
 use nuvora_core::{
-    Address, ComposedAttachment, ComposedMessage, StoredDraft,
+    Address, ComposedAttachment, ComposedMessage, FORWARD_PREFIXES, REPLY_PREFIXES, StoredDraft,
     view::{PickedFile, ReplyContext, Signature, UnsentSend},
     without_prefixes,
 };
@@ -65,12 +65,12 @@ impl Draft {
         draft.note = (original.partial && reply == Reply::All).then_some(PARTIAL);
         let subject = original.subject.as_deref().unwrap_or("").trim();
         if reply == Reply::Forward {
-            let subject = without_prefixes(subject, &FORWARDS);
+            let subject = without_prefixes(subject, &FORWARD_PREFIXES);
             draft.subject = format!("Fwd: {subject}");
             draft.body = forwarded(&original, date);
             return draft;
         }
-        draft.subject = format!("Re: {}", without_prefixes(subject, &REPLIES));
+        draft.subject = format!("Re: {}", without_prefixes(subject, &REPLY_PREFIXES));
         draft.body = quoted(&original, date);
         // Writing again after one's own message is not writing to oneself.
         let own = original.from.iter().any(|from| {
@@ -306,11 +306,6 @@ pub fn addresses(list: &[Address]) -> String {
     };
     list.iter().map(one).collect::<Vec<_>>().join(", ")
 }
-
-/// What programs write before the subject: `AW` in German, `SV` in Swedish, Danish and Norwegian.
-const REPLIES: [&str; 3] = ["re", "aw", "sv"];
-/// `WG` in German.
-const FORWARDS: [&str; 4] = ["fwd", "fw", "forward", "wg"];
 
 fn author(original: &ReplyContext) -> String {
     match original.from.is_empty() {
