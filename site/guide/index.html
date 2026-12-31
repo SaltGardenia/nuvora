@@ -78,6 +78,7 @@
               <li><a href="#search">Search</a></li>
               <li><a href="#write">Write</a></li>
               <li><a href="#assistant">Assistant</a></li>
+              <li><a href="#agents">Agents</a></li>
               <li><a href="#calendar">Calendar</a></li>
               <li><a href="#contacts">Contacts</a></li>
               <li><a href="#privacy">Privacy</a></li>
@@ -261,6 +262,8 @@
             <ul>
               <li>
                 <strong>Send later</strong>, the clock, sends at the time you choose. Nuvora has to be running then.
+                For a reply you can turn on <strong>Not if somebody replies first</strong>: then it waits in the
+                <strong>Outbox</strong>, and you decide.
               </li>
               <li>
                 Without a connection the message waits in the <strong>Outbox</strong> and goes out later. If
@@ -314,6 +317,52 @@
               very long conversation the model gets only the newest part, about 24,000 characters.
               <a href="/privacy/#assistant">Privacy</a> says what goes to the provider.
             </p>
+            <h2 id="agents">Agents</h2>
+            <p>
+              A program on this computer that works with a language model, such as Claude Code, can read and tidy
+              up your mail through Nuvora. It has to support MCP, the usual way to connect such programs. Nobody
+              is let in until you turn it on.
+            </p>
+            <ol>
+              <li>
+                Turn on <strong>Agents</strong> in <strong>Settings</strong> → <strong>Agents</strong> and press
+                <strong>Add agent</strong>.
+              </li>
+              <li>
+                Give it a name and choose its <strong>Accounts</strong>. It does not see the others.
+              </li>
+              <li>
+                Choose its <strong>Rights</strong>. <strong>Read only</strong> changes nothing.
+                <strong>Organize</strong> can also mark, label, move and snooze messages, save drafts, and add events to the calendar on this computer.
+                <strong>Everything</strong> can also move mail to the trash, send, answer invitations, and move your
+                own events to another time.
+              </li>
+              <li>
+                Press <strong>Copy</strong> and paste the text into the settings of the program. The key in it is
+                shown only now. Then press <strong>Add agent</strong>.
+              </li>
+            </ol>
+            <ul>
+              <li>
+                Before an agent sends a message, Nuvora shows you all of it. Press <strong>Send</strong>,
+                <strong>Edit first</strong> or <strong>Do not send</strong>. If you do not answer, nothing is sent.
+              </li>
+              <li>
+                It asks in the same way before an agent answers an invitation or moves an event. An agent cannot
+                invite people, delete an event, or move one with guests or one that repeats.
+              </li>
+              <li>
+                <strong>Open the log</strong> shows what agents did in the last 30 days. <strong>Undo</strong>
+                takes back a change.
+              </li>
+              <li>
+                <strong>Remove</strong> ends the access of an agent at once.
+              </li>
+            </ul>
+            <p>
+              Nuvora has to be running. What an agent reads can go to the company that runs its model:
+              <a href="/privacy/#agents">Privacy</a> says more.
+            </p>
             <h2 id="calendar">Calendar</h2>
             <p><strong>Calendar</strong> shows a day, a week or a month.</p>
             <ul>
@@ -328,7 +377,11 @@
                 <strong>Connect</strong> shows the events of a Google or Microsoft account.
                 <strong>Add a calendar…</strong> adds a CalDAV server.
               </li>
-              <li>To change an event that is in an online calendar, open it where it lives.</li>
+              <li>
+                Your own event in a Google or Microsoft calendar can be changed: open it and press
+                <strong>Edit event</strong>. One with guests, one that repeats and one from a CalDAV server have a
+                lock: change them where they live.
+              </li>
             </ul>
             <p>Reminders appear while Nuvora is running.</p>
             <h2 id="contacts">Contacts</h2>
@@ -352,6 +405,10 @@
                 The assistant is off until you turn it on. Then the conversation you ask about goes to the
                 provider you chose. <a href="/privacy/#assistant">What exactly goes there</a>.
               </li>
+              <li>
+                Agents are off too. One that you add sees only the accounts you choose for it.
+                <a href="/privacy/#agents">Where that mail can go</a>.
+              </li>
               <li>There are no analytics and no crash reports.</li>
             </ul>
             <h2 id="backup-and-import">Backup and import</h2>
@@ -367,11 +424,11 @@
             <h2 id="settings">Settings</h2>
             <p>
               <strong>Settings</strong>, at the bottom of the sidebar, has a tab for each part of Nuvora:
-              accounts, the assistant, contacts, rules, signatures, templates, apps, backup, shortcuts and help. The arrow
+              accounts, the assistant, agents, contacts, rules, signatures, templates, apps, backup, shortcuts and help. The arrow
               keys go from tab to tab.
             </p>
             <p>
-              The tab <strong>General</strong> chooses the light or the dark theme, and turns the notifications about new mail on and off. They appear only
+              The tab <strong>General</strong> chooses the light or the dark theme and the accent colour, and turns the notifications about new mail on and off. They appear only
               while you are not looking at Nuvora. It also decides whether Nuvora keeps running, with an icon
               in the tray, when you close its window.
             </p>
