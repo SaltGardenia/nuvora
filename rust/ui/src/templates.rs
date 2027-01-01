@@ -66,6 +66,14 @@ fn is_title(word: &str) -> bool {
     TITLES.contains(&word.as_str())
 }
 
+/// The words that join two people named together, as in `Mr. and Mrs. Lee`.
+fn is_joiner(word: &str) -> bool {
+    matches!(
+        word.trim_end_matches('.').to_ascii_lowercase().as_str(),
+        "and" | "&"
+    )
+}
+
 /// What to call somebody by. `Lee, Bo` has the family name first. A comma after several words can be
 /// before a title or a kind of company too, and then only a person knows.
 fn first_name(full: &str) -> Option<&str> {
@@ -78,13 +86,14 @@ fn first_name(full: &str) -> Option<&str> {
     }
     let mut words = rest.split_whitespace();
     let mut name = words.next()?;
-    let mut titled = false;
-    while is_title(name) {
-        titled = true;
+    let mut skipped = false;
+    while is_title(name) || (skipped && is_joiner(name)) {
+        skipped = true;
         name = words.next()?;
     }
-    // A title and a family name alone ("Dr. Lee") leave the first name unknown, as with no title.
-    if titled && family.is_empty() && words.next().is_none() {
+    // A title and a family name alone ("Dr. Lee", "Mr. and Mrs. Lee") leave the first name unknown,
+    // as with no title.
+    if skipped && family.is_empty() && words.next().is_none() {
         return None;
     }
     Some(name)
@@ -457,6 +466,10 @@ mod tests {
             ("Alhaji Bello Obi", Some("Bello")),
             ("Alhaja Titi Obi", Some("Titi")),
             ("Hon. Ruth Obi", Some("Ruth")),
+            // Two people named together, or a title and a conjunction, leave no first name to find.
+            ("Mr. & Mrs. Lee", None),
+            ("Mr. and Mrs. Lee", None),
+            ("Mr. and Mrs. Bo Lee", Some("Bo")),
         ] {
             assert_eq!(first_name(full), first, "{full}");
         }
