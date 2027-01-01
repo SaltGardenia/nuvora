@@ -1,7 +1,7 @@
 //! The tab that connects a language model. Nothing is asked before a person turns it on.
 
 use crate::{
-    app::soon,
+    app::{Mail, soon},
     format::{self, Local},
     host,
     icons::{Glyph, Icon},
@@ -9,19 +9,25 @@ use crate::{
     settings::{Choice, focus},
 };
 use leptos::{ev::SubmitEvent, html, prelude::*, task::spawn_local};
-use nuvora_core::view::{Assistant, AssistantProvider as Provider};
+use nuvora_core::view::{Assistant, AssistantProvider as Provider, FoundAgent};
 
 /// Where Ollama listens.
 const LOCAL: &str = "http://localhost:11434/v1";
+
+/// The choice next to the found agents. No command is one capital letter.
+const OTHER: &str = "A";
 
 /// The models that came, and when.
 type List = host::Answer<(Vec<String>, i64)>;
 
 /// What the row of the connection says.
-fn connection(list: Option<&List>, now: Local) -> String {
+fn connection(list: Option<&List>, here: bool, now: Local) -> String {
     match list {
         None => "Checking…".into(),
-        Some(Ok((models, _))) if models.is_empty() => "Works, but there are no models yet.".into(),
+        // An agent may keep its models to itself.
+        Some(Ok((models, _))) if models.is_empty() && !here => {
+            "Works, but there are no models yet.".into()
+        }
         Some(Ok((_, at))) => {
             format!("Works. Checked {}.", format::past_time(Local::at(*at), now))
         }
@@ -54,10 +60,13 @@ fn to_key() {
 }
 
 #[component]
-pub fn AssistantWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
+pub fn AssistantWindow(mail: Mail, #[prop(into)] leave: Callback<()>) -> impl IntoView {
     // With it, whether there is a key.
     let known = RwSignal::new(None::<(Assistant, bool)>);
     let list = RwSignal::new(None::<List>);
+    let agents = RwSignal::new(None::<Vec<FoundAgent>>);
+    // "Another program" is chosen, although there is no command yet.
+    let another = RwSignal::new(false);
     let error = RwSignal::new(None::<String>);
     let refused = RwSignal::new(None::<String>);
     let replacing = RwSignal::new(false);
@@ -84,7 +93,36 @@ pub fn AssistantWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
                 .unwrap_or_default()
         })
     });
-    let ready = Memo::new(move |_| on.get() && (key.get() || own()));
+    let here = move || provider.get() == Provider::Agent;
+    let command = Memo::new(move |_| {
+        known.with(|known| {
+            known
+                .as_ref()
+                .map(|known| known.0.command.clone())
+                .unwrap_or_default()
+        })
+    });
+    let agent = Memo::new(move |_| {
+        agents.with(|agents| {
+            let mut agents = agents.iter().flatten();
+            command.with(|command| agents.find(|agent| agent.command == *command).cloned())
+        })
+    });
+    let other = Memo::new(move |_| {
+        let none = agents.with(|agents| agents.as_ref().map(Vec::is_empty));
+        none.is_some_and(|none| {
+            agent.with(Option::is_none)
+                && (none || another.get() || command.with(|command| !command.is_empty()))
+        })
+    });
+    let ready = Memo::new(move |_| {
+        on.get()
+            && match provider.get() {
+                Provider::Own => true,
+                Provider::Agent => command.with(|command| !command.is_empty()),
+                _ => key.get(),
+            }
+    });
 
     let check = move || {
         asked.update_value(|asked| *asked += 1);
@@ -93,10 +131,19 @@ pub fn AssistantWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
             return;
         };
         list.set(None);
-        if !ready.get_untracked() {
-            return;
-        }
+        let look = on.get_untracked() && provider.get_untracked() == Provider::Agent;
+        let ready = ready.get_untracked();
         spawn_local(async move {
+            if look {
+                let found = host::assistant_agents().await.unwrap_or_default();
+                if asked.try_get_value() != Some(this) {
+                    return;
+                }
+                agents.set(Some(found));
+            }
+            if !ready {
+                return;
+            }
             let answer = host::assistant_models().await;
             if asked.try_get_value() == Some(this) {
                 list.set(Some(answer.map(|models| (models, now()))));
@@ -122,7 +169,9 @@ pub fn AssistantWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
         error.set(None);
         refused.set(None);
         spawn_local(async move {
-            match host::save_assistant(assistant).await {
+            let answer = host::save_assistant(assistant).await;
+            mail.load_assistant();
+            match answer {
                 Ok(saved) => {
                     let same = Assistant {
                         model: before.model.clone(),
@@ -155,7 +204,9 @@ pub fn AssistantWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
         refused.set(None);
         asked.update_value(|asked| *asked += 1);
         spawn_local(async move {
-            match host::save_assistant_key(typed).await {
+            let answer = host::save_assistant_key(typed).await;
+            mail.load_assistant();
+            match answer {
                 Ok(models) => {
                     replacing.set(false);
                     list.set(Some(Ok((models, now()))));
@@ -175,7 +226,9 @@ pub fn AssistantWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
         busy.set(true);
         refused.set(None);
         spawn_local(async move {
-            match host::remove_assistant_key().await {
+            let answer = host::remove_assistant_key().await;
+            mail.load_assistant();
+            match answer {
                 Ok(()) => {
                     known.update(|known| {
                         if let Some(known) = known {
@@ -271,11 +324,83 @@ pub fn AssistantWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
             </Row>
         })
         };
+    let agent_options = move || {
+        let chosen = agent.get();
+        let other = other.get();
+        view! {
+            {(chosen.is_none() && !other).then(|| view! {
+                <option value="" disabled selected=true>"Choose an agent"</option>
+            })}
+            {agents
+                .get()
+                .into_iter()
+                .flatten()
+                .map(|one| {
+                    let selected = chosen.as_ref() == Some(&one);
+                    view! { <option value=one.command selected=selected>{one.name}</option> }
+                })
+                .collect_view()}
+            <option value=OTHER selected=other>"Another program"</option>
+        }
+    };
+    let choose_agent = move |event: web_sys::Event| {
+        let value = event_target_value(&event);
+        another.set(value == OTHER);
+        save(Box::new(move |assistant| {
+            assistant.command = if value == OTHER { String::new() } else { value };
+        }));
+    };
+    let agent_row = move || {
+        here().then(|| view! {
+            <hr class="settings-modal__line" />
+            <Row
+                name="Agent"
+                text="Those that Nuvora has found on this computer, or another program.".to_owned()
+            >
+                <span class="onb-select assistant__control">
+                    <select
+                        class="compose__input"
+                        aria-label="Agent"
+                        disabled=move || busy.get() || agents.with(Option::is_none)
+                        on:change=choose_agent
+                    >
+                        {agent_options}
+                    </select>
+                    <span class="onb-select__glyph"><Glyph icon=Icon::ChevronDown size=16 /></span>
+                </span>
+            </Row>
+            {move || other.get().then(|| view! {
+                <hr class="settings-modal__line" />
+                <Row
+                    name="Command"
+                    text="As in a terminal. It has to speak the Agent Client Protocol.".to_owned()
+                >
+                    <input
+                        type="text"
+                        class="compose__input assistant__control"
+                        aria-label="Command"
+                        autocomplete="off"
+                        autocapitalize="off"
+                        spellcheck="false"
+                        readonly=busy
+                        prop:value=command.get_untracked()
+                        on:change:target=move |event| {
+                            let command = event.target().value();
+                            save(Box::new(move |assistant| assistant.command = command));
+                        }
+                    />
+                </Row>
+            })}
+        })
+    };
     let models = move || {
         let chosen = model.get();
+        let here = here();
         let models = list.with(|list| choices(list.as_ref(), &chosen));
         view! {
-            <option value="" disabled selected=chosen.is_empty()>"Choose a model"</option>
+            <option value="" disabled=!here selected=chosen.is_empty()>
+                {if here { "As set in the agent" } else { "Choose a model" }}
+            </option>
             {models
                 .into_iter()
                 .map(|model| {
@@ -286,11 +411,18 @@ pub fn AssistantWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
         }
     };
     let failed = move || list.with(|list| matches!(list, Some(Err(_))));
-    let rest = move || {
-        ready.get().then(|| view! {
+    let model_row = move || {
+        // Without its other program the agent cannot say anything.
+        let whole = agent.with(|agent| agent.as_ref().is_none_or(|agent| agent.needs.is_none()));
+        (whole || !here()).then(|| view! {
             <hr class="settings-modal__line" />
             <Row name="Model" text=Signal::derive(move || {
-                format!("The list comes from the {}.", if own() { "server" } else { "provider" })
+                let from = match provider.get() {
+                    Provider::Own => "server",
+                    Provider::Agent => "agent",
+                    _ => "provider",
+                };
+                format!("The list comes from the {from}.")
             })>
                 <span class="onb-select assistant__control">
                     <select
@@ -307,6 +439,11 @@ pub fn AssistantWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
                     <span class="onb-select__glyph"><Glyph icon=Icon::ChevronDown size=16 /></span>
                 </span>
             </Row>
+        })
+    };
+    let rest = move || {
+        ready.get().then(|| view! {
+            {model_row}
             <hr class="settings-modal__line" />
             <div class="assistant__row assistant__row--short">
                 <div class="settings-modal__copy">
@@ -316,7 +453,7 @@ pub fn AssistantWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
                         class=("assistant__failed", failed)
                         role="status"
                     >
-                        {move || list.with(|list| connection(list.as_ref(), Local::at(now())))}
+                        {move || list.with(|list| connection(list.as_ref(), here(), Local::at(now())))}
                     </span>
                 </div>
                 <button
@@ -334,6 +471,11 @@ pub fn AssistantWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
                     Provider::Own => "The text of the conversation goes to the server at this \
                                       address. What happens to it there depends on the server and \
                                       the model.".to_owned(),
+                    Provider::Agent => format!(
+                        "The text of the conversation goes to {} and on to the service it uses. \
+                         Check that the terms of that service allow this.",
+                        agent.get().map_or("this program".into(), |agent| agent.name)
+                    ),
                     provider => format!(
                         "When you press an assistant button, the text of that conversation goes to \
                          {}. Attachments never do.",
@@ -348,6 +490,7 @@ pub fn AssistantWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
         let Some(provider) = Provider::ALL.into_iter().find(|one| one.name() == name) else {
             return;
         };
+        another.set(false);
         save(Box::new(move |assistant| {
             assistant.provider = provider;
             if provider == Provider::Own && assistant.address.is_empty() {
@@ -373,10 +516,12 @@ pub fn AssistantWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
                 />
                 {move || on.get().then(|| view! {
                     <hr class="settings-modal__line" />
-                    <Row name="Provider" text=Signal::derive(move || match own() {
-                        true => "A model on this computer, or any server with an OpenAI-compatible \
-                                 API.".to_owned(),
-                        false => "You use your own account there. The provider may charge you."
+                    <Row name="Provider" text=Signal::derive(move || match provider.get() {
+                        Provider::Own => "A model on this computer, or any server with an \
+                                          OpenAI-compatible API.".to_owned(),
+                        Provider::Agent => "An agent that you have installed, with your own \
+                                            sign-in or subscription.".to_owned(),
+                        _ => "You use your own account there. The provider may charge you."
                             .to_owned(),
                     })>
                         <span class="onb-select assistant__control">
@@ -405,9 +550,12 @@ pub fn AssistantWindow(#[prop(into)] leave: Callback<()>) -> impl IntoView {
                         </span>
                     </Row>
                     {address_row}
+                    {agent_row}
                     {move || error.get().map(|why| view! { <Refusal id="assistant-error" why /> })}
-                    <hr class="settings-modal__line" />
-                    {key_row}
+                    {move || (!here()).then(|| view! {
+                        <hr class="settings-modal__line" />
+                        {key_row}
+                    })}
                     {rest}
                 })}
                 {move || (!on.get()).then(|| error.get()).flatten().map(|why| view! {

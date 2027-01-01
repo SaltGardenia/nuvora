@@ -13,14 +13,14 @@
   const named = (selector, text) => all(selector).find((e) => e.textContent.trim() === text)
   const row = (subject) => named('.msg-row__subject', subject)?.closest('.msg-row')
 
-  // What the core told the interface lately, for the message of a failure.
+  // What the core told the interface lately, the newest first: macOS cuts a long message off.
   const told = []
   function listenIn() {
     for (const name of ['mail:flags', 'sync:progress']) {
       window.__TAURI__.event.listen(name, ({ payload }) => {
         if (name === 'sync:progress' && !payload.done && !payload.stored) return
-        told.push(`${Math.round(performance.now())} ${name} ${JSON.stringify(payload)}`)
-        if (told.length > 20) told.shift()
+        told.unshift(`${Math.round(performance.now())} ${name} ${JSON.stringify(payload)}`)
+        if (told.length > 20) told.pop()
       })
     }
   }
@@ -649,6 +649,42 @@
     }
   }
 
+  // An agent on this computer needs no server. Nobody has chosen one, so none is started.
+  async function askAgent() {
+    const change = async (name, value) => {
+      const field = await until(`the field ${name}`, () =>
+        one(`[aria-label="${name}"]:enabled:not([readonly])`)
+      )
+      field.value = value
+      field.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+    await change('Provider', 'Agent on this computer')
+    const agent = await until('the agents', () => one('[aria-label="Agent"]:enabled'))
+    if (agent.options.length > 1 && agent.value) throw new Error('an agent was chosen unasked')
+    if (one('.assistant__key, [aria-label="Model"]')) throw new Error('an agent was asked for a key')
+    if (!one('[aria-label="Command"]')) await change('Agent', 'A')
+    await change('Command', 'no-such-agent')
+    await until('the missing agent', () =>
+      one('.assistant__failed')?.textContent.includes('is not found on this computer')
+    )
+    await change('Command', window.__SMOKE_AGENT__)
+    await until('the agent to work', () =>
+      one('.settings-modal [role="status"]')?.textContent.startsWith('Works. Checked today at')
+    )
+    const model = one('[aria-label="Model"]')
+    if (model.options.length !== 3 || model.value) throw new Error('the models of the agent')
+    await change('Model', 'smoke-small')
+    await until('its model', () => one('[aria-label="Model"]:enabled')?.value === 'smoke-small')
+    await closeSettings()
+    // This one is whole on the disk.
+    row('Old mailbox').click()
+    await bodyShows('Fetched over POP3.')
+    await click('the summary button', () => named('.ai-pill', 'Summarize'))
+    await until('the summary of the agent', () =>
+      one('.ai-card__text')?.textContent === 'The agent has read it.'
+    )
+  }
+
   // The star that the agent took off after the first launch comes back.
   async function undoAgent() {
     if (row('Design review').querySelector('[aria-label="Remove star"]')) {
@@ -691,6 +727,7 @@
     await openTab('Assistant')
     await until('the stored model', () => one('[aria-label="Model"]:enabled')?.value === 'smoke-small')
     await until('the missing server', () => one('.assistant__failed'))
+    await askAgent()
     await openTab('Rules')
     await until('the stored rule', () => named('.rules__item-summary', ruleText))
     one('.compose__close').click()
